@@ -25,6 +25,7 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import voice.core.data.BookId
 import voice.core.data.ChapterId
 import voice.core.data.ListeningEventType
@@ -121,6 +122,17 @@ class PlayerController(
 
   fun skipSilence(skip: Boolean) = executeAfterPrepare { controller ->
     controller.sendCustomCommand(CustomCommand.SetSkipSilence(skip))
+  }
+
+  // The broadcast stays alive until the loaded book can accept the skip. Never issue Play here.
+  internal suspend fun skipFromWidget(forward: Boolean) {
+    val controller = awaitConnect() ?: return
+    val bookId = currentBookStoreId.data.first() ?: return
+    if (controller.playWhenReady && (controller.playbackState == Player.STATE_ENDED || controller.playerError != null)) {
+      controller.pause()
+    }
+    if (!maybePrepare(controller)) return
+    controller.skipWhenReady(bookId, forward)
   }
 
   fun fastForward() = executeAfterPrepare { controller ->
@@ -233,6 +245,7 @@ class PlayerController(
         events: Player.Events,
       ) {
         if (events.containsAny(
+            Player.EVENT_IS_PLAYING_CHANGED,
             Player.EVENT_PLAY_WHEN_READY_CHANGED,
             Player.EVENT_MEDIA_ITEM_TRANSITION,
             Player.EVENT_PLAYBACK_STATE_CHANGED,
@@ -280,6 +293,35 @@ class PlayerController(
       null
     }
   }
+}
+
+internal suspend fun Player.skipWhenReady(
+  bookId: BookId,
+  forward: Boolean,
+) {
+  val command = if (forward) Player.COMMAND_SEEK_FORWARD else Player.COMMAND_SEEK_BACK
+  fun ready() = currentBookId() == bookId && (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) &&
+    isCommandAvailable(command)
+
+  if (!ready()) {
+    withTimeoutOrNull(5_000L) {
+      callbackFlow {
+        val listener = object : Player.Listener {
+          override fun onEvents(
+            player: Player,
+            events: Player.Events,
+          ) {
+            trySend(Unit)
+          }
+        }
+        addListener(listener)
+        trySend(Unit)
+        awaitClose { removeListener(listener) }
+      }.first { ready() }
+    } ?: return
+  }
+  if (!ready()) return
+  if (forward) seekForward() else seekBack()
 }
 
 /** The book the player has loaded, which can differ from the current book until play loads that one. */

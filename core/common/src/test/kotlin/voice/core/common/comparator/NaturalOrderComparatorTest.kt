@@ -175,4 +175,19 @@ class NaturalOrderComparatorTest {
   fun tearDown() {
     testFolder.delete()
   }
+
+  @Test
+  fun `sorting mixed symbols and accented titles is transitive`() {
+    val order = NaturalOrderComparator.stringComparator
+    val titles = listOf("b", "~", "ä", "Book 2", "Book_2", "Book 12", "0", "É", "_", "!")
+    for (a in titles) {
+      for (b in titles) {
+        for (c in titles) {
+          if (order.compare(a, b) <= 0 && order.compare(b, c) <= 0) {
+            (order.compare(a, c) <= 0) shouldBe true
+          }
+        }
+      }
+    }
+  }
 }

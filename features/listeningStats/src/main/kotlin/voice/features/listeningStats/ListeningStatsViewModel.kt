@@ -150,9 +150,11 @@ internal fun computeStats(
   locale: Locale = Locale.getDefault(),
 ): ListeningStatsViewState {
   val dateFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
-  val finishedBooks = finishedBooks(sessions, books, zone, dateFormatter)
+  // A restored copy can have a different Room id. Keep every distinct listen, including replays.
+  val uniqueSessions = sessions.distinctBy { it.copy(id = 0) }
+  val finishedBooks = finishedBooks(uniqueSessions, books, zone, dateFormatter)
   // Completion marks date a finish; they are not listening, so they stay out of every time metric.
-  val listening = sessions.filterNot { it.isCompletionMark }
+  val listening = uniqueSessions.filterNot { it.isCompletionMark }
   // Count TITLES, not library rows: the same audiobook can exist under several identities
   // (folder-level book alongside a file-level or parent-folder one), and the Finished shelf
   // collapses those — the "N of M completed" card must agree with it.
@@ -273,11 +275,9 @@ private fun finishedBooks(
       val explicitCompletions = nativeCopySessions.flatMap { (_, s) -> s.filter { it.isCompletion } }
       val legacyCompletions = nativeCopySessions.flatMap { (copy, s) -> legacyCompletionSessions(copy, s) }
       val completions = explicitCompletions + legacyCompletions
-      // A book marked completed before marks were recorded is dated by the finished copy's last
-      // listen, which is when it was finished in all but name. Finishes from before tracking, and
-      // listening on another copy of the title, stay undated.
-      val byRecency = completions.sortedByDescending { it.endedAt }
+      val byRecency = distinctFinishes(completions, allSessions)
       val latestCompletion = byRecency.firstOrNull()
+      // Without a recorded finish, only a listen on the completed copy can supply a date.
       val completedAt = latestCompletion?.endedAt
         ?: copySessions.filter { (copy, _) -> copy.isCompleted }.flatMap { it.second }.filterNot { it.isCompletionMark }
           .maxOfOrNull { it.endedAt }
@@ -288,8 +288,10 @@ private fun finishedBooks(
       val firstListened = allSessions.minOfOrNull { it.startedAt }?.atZone(zone)?.toLocalDate()
       // A re-read starts after the previous finish; measure this read, not the very first one.
       val previousFinish = byRecency.getOrNull(1)?.endedAt
-      val readStart = allSessions.filter { previousFinish == null || it.startedAt > previousFinish }
-        .minOfOrNull { it.startedAt }?.atZone(zone)?.toLocalDate()
+      val latestRead = allSessions.filter {
+        (previousFinish == null || it.startedAt >= previousFinish) && (completedAt == null || it.startedAt <= completedAt)
+      }
+      val readStart = latestRead.minOfOrNull { it.startedAt }?.atZone(zone)?.toLocalDate()
       val primary = copies.firstOrNull { it.isCompleted } ?: copies.first()
       FinishedBookStats(
         name = name,
@@ -297,14 +299,14 @@ private fun finishedBooks(
         listenedMs = allSessions.sumOf { it.durationMs },
         sessionCount = allSessions.size,
         // A legacy near-end record can establish that a finish happened, but not an exact count.
-        completionCount = explicitCompletions.size.takeIf { it > 0 && legacyCompletions.isEmpty() },
+        completionCount = byRecency.size.takeIf { it > 0 && legacyCompletions.isEmpty() },
         firstListenedDate = firstListened,
         firstListenedDateLabel = firstListened?.format(dateFormatter),
         finishedDate = finishedOn,
         finishedDateLabel = finishedOn?.format(dateFormatter),
         longestSessionMs = allSessions.maxOfOrNull { it.durationMs } ?: 0L,
         readStartDate = readStart,
-        dailyMs = dailySpan(allSessions, zone, readStart, finishedOn),
+        dailyMs = dailySpan(latestRead, zone, readStart, finishedOn),
         playbackSpeed = primary.playbackSpeed,
         // The rating is the copy that rate() writes to, so clearing it always shows.
         rating = primary.rating,
@@ -320,6 +322,31 @@ private fun finishedBooks(
     }
     // compareByDescending flips the comparator, so nullsFirst ends up putting undated books last.
     .sortedWith(compareByDescending(nullsFirst()) { it.finishedDate })
+}
+
+// A second finish needs a session starting between finishes. Playback records can overlap,
+// and a manual mark can fall inside the last session. Keep the latest finish of each read,
+// preferring playback on a tie, without altering the stored sessions.
+private fun distinctFinishes(
+  completions: List<ListeningSession>,
+  listening: List<ListeningSession>,
+): List<ListeningSession> {
+  if (completions.size < 2) return completions
+  val starts = listening.map { it.startedAt }.sorted()
+  val reads = mutableListOf<ListeningSession>()
+  var index = 0
+  val chronological = completions.sortedWith(compareBy<ListeningSession> { it.endedAt }.thenBy { !it.isCompletionMark })
+  for (finish in chronological) {
+    val previous = reads.lastOrNull()
+    if (previous != null) {
+      while (index < starts.size && starts[index] < previous.endedAt) index++
+      if (index == starts.size || starts[index] >= finish.endedAt) {
+        reads.removeAt(reads.lastIndex)
+      }
+    }
+    reads.add(finish)
+  }
+  return reads.asReversed()
 }
 
 /**

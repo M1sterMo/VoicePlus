@@ -561,6 +561,9 @@
     <string name="library_select_books">Select books</string>
     <string name="library_add_to_series">Add to series</string>
     <string name="library_add_to_shelf">Add to %1$s</string>
+    <string name="library_other_explanation">Books stay here until you move them to a shelf. Books you’re listening to also appear in Current.</string>
+    <string name="about_book_file">Audio file</string>
+    <string name="about_book_current_file">Current audio file</string>
     <string name="library_other">Other books</string>
     <string name="library_completed_filter">Completed on shelves</string>
     <string name="library_not_started_filter">Not started on shelves</string>

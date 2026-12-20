@@ -101,6 +101,7 @@ class AboutBookTest {
         screenshot("menu")
         compose.onNodeWithText("About this book").performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Narrated by Ray Porter")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("about-fixture.m4a")).fetchSemanticsNodes().isNotEmpty() }
         screenshot("about")
         compose.onNodeWithContentDescription("Rate 4 of 5").performClick()
         compose.waitUntil(5_000) { runBlocking { books.get(listening)?.rating == 4 } }

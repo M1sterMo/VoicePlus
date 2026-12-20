@@ -1,5 +1,22 @@
 # VoicePlus Changelog
 
+## v1.32 — Library, playback and listening stats
+
+- Aligned the time pill to the bottom left of each cover. Both two- and three-column layouts now say “left” for remaining time and show the full length without it.
+- Returning from a book in Up next keeps your place in the library.
+- The player shows a smaller sleep timer with a crescent moon, inset from the top and right edges of the cover.
+- Android media controls now show the saved title of a single-file book, including your edits. The second line still follows your chapter or author preference.
+- Listening stats count overlapping playback finishes and repeated completion marks without a new listen as one finish. The latest completed listen gets its own day count and chart when dates are available. Exact duplicate sessions count once.
+- Timed rewind and forward now have distinct Android media actions so controllers can tell them apart even if they drop extra information. The button layout and physical key assignments are unchanged.
+- Improved cover detection for Matroska audiobooks, including artwork labeled as generic files. Previously missed covers get another check on the next scan.
+- Create a shelf directly from a shelf menu or while moving books. The Other books menu explains which books appear there.
+- About this book shows the audio filename, or the current file for a book with multiple tracks.
+- Fixed a sorting crash with mixed accents, numbers and symbols. Rescans ignore stale playback positions for removed chapters and protect the library when Android rejects a saved folder.
+- Pausing with auto-rewind off avoids an unnecessary seek. Playback time and the slider resume updating when a call ends.
+- Widget and automation skip actions preserve the playback state. If you used a skip to start a paused book, use Play/Pause separately to resume.
+
+---
+
 ## v1.31 — About This Book, Ratings & a New Grid
 
 - About this book: a sheet with the cover, author, narrator, series, genre, length and synopsis, opened from the first item of a book's long-press menu or from an optional player toolbar button ([#39](https://github.com/M1sterMo/VoicePlus/discussions/39)).

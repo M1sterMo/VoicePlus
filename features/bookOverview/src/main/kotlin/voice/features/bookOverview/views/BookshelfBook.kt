@@ -56,8 +56,7 @@ internal fun BookshelfBook(
       if (book.finished) {
         CompletedMedal(size = if (compact) 24.dp else 32.dp, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
       }
-      // On the jacket's front: past the binding, which is up to 16dp wide, and short of the page edges.
-      TileTimeChip(book, compact, chipModifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 10.dp, bottom = 10.dp))
+      TileTimeChip(book, compact, jacket = true, modifier = chipModifier)
     }
     TileDetails(book, title, overline, compact, detailsModifier)
   }

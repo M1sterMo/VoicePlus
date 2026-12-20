@@ -33,7 +33,17 @@ internal fun coverRank(fileName: String?): Int {
 // embedded cover in them, and once one of them changes, the key does too and they're read again.
 private fun Book.noEmbeddedCoverKey(): String {
   val files = chapters.take(5).map { Triple(it.id.value, it.fileLastModified, it.fileSize) }
-  return "${id.value}|${files.hashCode()}"
+  // Retry previously missed Matroska attachments once after upgrading the cover reader.
+  val retry = files.any {
+    val uri = Uri.parse(it.first)
+    when (uri.extension()) {
+      "mka", "mkv", "webm" -> true
+      "" -> uri.scheme == "content"
+      else -> false
+    }
+  }
+  val version = if (retry) "mka2:" else ""
+  return "${id.value}|$version${files.hashCode()}"
 }
 
 @Inject

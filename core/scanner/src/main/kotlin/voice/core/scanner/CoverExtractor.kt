@@ -14,14 +14,18 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.withTimeout
+import voice.core.documentfile.CachedDocumentFileFactory
 import voice.core.logging.api.Logger
 import voice.core.scanner.matroska.MatroskaCoverExtractor
 import java.io.File
 import kotlin.time.Duration.Companion.minutes
 
+internal fun Uri.extension(): String = lastPathSegment.orEmpty().substringAfterLast('/').substringAfterLast('.', "").lowercase()
+
 @Inject
 internal class CoverExtractor(
   private val context: Context,
+  private val documentFileFactory: CachedDocumentFileFactory,
   private val matroskaCoverExtractor: MatroskaCoverExtractor,
 ) {
 
@@ -31,7 +35,13 @@ internal class CoverExtractor(
     outputFile: File,
   ): Boolean? {
     val fileType = FileTypes.inferFileTypeFromUri(input)
-    val extension = (input.path ?: "").substringAfterLast(delimiter = ".", missingDelimiterValue = "").lowercase()
+    // A storage provider can use a numeric document ID even when the display name ends in .mka.
+    val name = if (fileType == FileTypes.UNKNOWN && input.scheme == "content" && input.extension().isEmpty()) {
+      documentFileFactory.create(input).name
+    } else {
+      null
+    }
+    val extension = name?.substringAfterLast('.', "")?.lowercase() ?: input.extension()
     if (fileType == FileTypes.MATROSKA || extension == "mka" || extension == "mkv") {
       return matroskaCoverExtractor.extract(input, outputFile)
     }

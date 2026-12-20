@@ -344,6 +344,28 @@ class MediaScannerTest {
   }
 
   @Test
+  fun rejectedFolderPreservesPositionWhileHealthyFoldersStillImport() = test {
+    val readable = folder("readable")
+    val rejected = folder("rejected")
+    val book = File(rejected, "saved")
+    val id = BookId(book.toUri())
+    audioFile(book, "1.mp3")
+    scan(FolderType.Root, readable, rejected)
+    bookContentRepo.update(id) { it.copy(positionInChapter = 500) }
+
+    val added = File(readable, "new")
+    audioFile(added, "2.mp3")
+    configuredFolders.unavailable.value = mapOf(FolderType.Root to listOf(rejected.toUri()))
+    scan(FolderType.Root, readable)
+    bookContentRepo.get(BookId(added.toUri()))!!.isActive shouldBe true
+    bookContentRepo.get(id)!!.isActive shouldBe true
+
+    configuredFolders.unavailable.value = emptyMap()
+    scan(FolderType.Root, readable, rejected)
+    bookContentRepo.get(id)!!.positionInChapter shouldBe 500L
+  }
+
+  @Test
   fun partialScanKeepsBooksUnderAFolderThatReturnedNoEntries() = test {
     val root1 = folder("audiobooks1")
     val book1 = File(root1, "book1")

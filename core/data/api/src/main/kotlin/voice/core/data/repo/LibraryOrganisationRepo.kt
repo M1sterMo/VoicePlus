@@ -10,7 +10,10 @@ public interface LibraryOrganisationRepo {
   public fun flow(): Flow<LibraryOrganisation>
   public suspend fun get(): LibraryOrganisation
 
-  @IgnorableReturnValue public suspend fun createShelf(name: String): LibraryChange
+  @IgnorableReturnValue public suspend fun createShelf(
+    name: String,
+    books: Set<BookId> = emptySet(),
+  ): LibraryChange
 
   @IgnorableReturnValue public suspend fun renameShelf(
     id: String,

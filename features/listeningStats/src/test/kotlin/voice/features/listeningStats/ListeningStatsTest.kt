@@ -563,4 +563,101 @@ class ListeningStatsTest {
     book.canChangeFinishDate shouldBe true
     book.finishDateFloor shouldBe today.minusDays(390)
   }
+
+  @Test
+  fun `a later manual mark with no new listening preserves the completed read`() {
+    val original = session(today.minusDays(1), 8, 20, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val mark = session(today, 8, 0, endReason = ListeningSessionEndReason.MarkedCompleted.id)
+    val start = session(today.minusDays(27), 8, 40)
+    val result = stats(listOf(mark, original, start)).finishedBooks.single()
+    result.completionCount shouldBe 1
+    result.readStartDate shouldBe today.minusDays(27)
+    result.finishedDate shouldBe today
+    result.dailyMs.size shouldBe 28
+    result.listenedMs shouldBe 3_600_000L
+    result.sessionCount shouldBe 2
+  }
+
+  @Test
+  fun `duplicate restored rows do not inflate listening but real replays count`() {
+    val first = session(today.minusDays(3), 8, 20, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val second = session(today, 8, 20, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val result = stats(listOf(first, first.copy(id = 5), second))
+    result.finishedBooks.single().completionCount shouldBe 2
+    result.finishedBooks.single().listenedMs shouldBe 40 * 60_000L
+    result.totalLifetimeMs shouldBe 40 * 60_000L
+  }
+
+  @Test
+  fun `overlapping end records keep the full November to December read`() {
+    val start = LocalDate.of(2026, 11, 7)
+    val end = LocalDate.of(2026, 12, 4)
+    val first = session(start, 9, 30)
+    val finish = session(end, 8, 20, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val overlapping = session(end, 8, 19, startMinute = 2, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val result = stats(listOf(overlapping, finish, first)).finishedBooks.single()
+
+    result.completionCount shouldBe 1
+    result.readStartDate shouldBe start
+    result.finishedDate shouldBe end
+    result.daysToFinish() shouldBe 28
+    result.dailyMs.size shouldBe 28
+    result.canChangeFinishDate shouldBe false
+  }
+
+  @Test
+  fun `a mark during the final session and the actual finish are one read`() {
+    val start = session(today.minusDays(2), 8, 30)
+    val mark = session(today, 9, 0, endReason = ListeningSessionEndReason.MarkedCompleted.id)
+    val finish = session(today, 8, 65, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val result = stats(listOf(start, mark, finish)).finishedBooks.single()
+
+    result.completionCount shouldBe 1
+    result.readStartDate shouldBe today.minusDays(2)
+    result.dailyMs.size shouldBe 3
+    result.finishMark shouldBe null
+  }
+
+  @Test
+  fun `a real replay starting at the previous finish is a separate read even with a duplicate end`() {
+    val first = session(today.minusDays(4), 8, 30, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val replay = session(today.minusDays(4), 8, 20, startMinute = 30)
+    val finish = session(today, 8, 25, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val duplicate = finish.copy(endPositionMs = finish.endPositionMs - 1)
+    val result = stats(listOf(first, replay, finish, duplicate)).finishedBooks.single()
+
+    result.completionCount shouldBe 2
+    result.readStartDate shouldBe today.minusDays(4)
+    result.dailyMs.size shouldBe 5
+    result.dailyMs.first() shouldBe replay.durationMs
+  }
+
+  @Test
+  fun `matching end records on two library copies count once even if the user played another book`() {
+    val books = listOf(
+      book("content://old", name = "Same book"),
+      book("content://new", name = "Same book", isCompleted = true),
+      book("content://other"),
+    )
+    val first = session(today.minusDays(5), 8, 10, bookId = books[0].id)
+    val end = session(today, 8, 10, bookId = books[0].id, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val other = session(today, 8, 5, startMinute = 11, bookId = books[2].id)
+    val overlap = session(today, 8, 20, bookId = books[1].id, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val entry = stats(listOf(first, end, other, overlap), books).finishedBooks.single()
+
+    entry.completionCount shouldBe 1
+    entry.daysToFinish() shouldBe 6
+  }
+
+  @Test
+  fun `playback wins a tied manual mark regardless of import order`() {
+    val end = session(today, 8, 20, endReason = ListeningSessionEndReason.EndOfBook.id)
+    val mark = session(today, 8, 0, startMinute = 20, endReason = ListeningSessionEndReason.MarkedCompleted.id)
+    for (history in listOf(listOf(end, mark), listOf(mark, end))) {
+      val entry = stats(history).finishedBooks.single()
+      entry.completionCount shouldBe 1
+      entry.daysToFinish() shouldBe 1
+      entry.canChangeFinishDate shouldBe false
+    }
+  }
 }

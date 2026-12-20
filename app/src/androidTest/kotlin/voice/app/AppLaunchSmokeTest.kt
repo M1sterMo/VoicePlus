@@ -2,18 +2,24 @@ package voice.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import dev.zacsweers.metro.Inject
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.first
@@ -33,6 +39,7 @@ import voice.core.data.repo.BookContentRepo
 import voice.core.data.repo.ChapterRepo
 import voice.core.data.store.GridModeStore
 import voice.core.data.store.OnboardingCompletedStore
+import voice.core.data.store.UpNextStore
 import voice.core.scanner.MediaScanTrigger
 import java.time.Instant
 
@@ -52,6 +59,9 @@ class AppLaunchSmokeTest {
   @field:[Inject GridModeStore]
   lateinit var gridModeStore: DataStore<GridMode>
 
+  @field:[Inject UpNextStore]
+  lateinit var upNextStore: DataStore<List<BookId>>
+
   @Inject
   lateinit var scanner: MediaScanTrigger
 
@@ -59,6 +69,7 @@ class AppLaunchSmokeTest {
   lateinit var onboardingCompletedStore: DataStore<Boolean>
 
   private var oldActive = emptyList<BookId>()
+  private var oldQueue = emptyList<BookId>()
   private var oldLayout = GridMode.FOLLOW_DEVICE
   private var oldOnboarding = false
 
@@ -66,6 +77,7 @@ class AppLaunchSmokeTest {
   fun rememberLibrary() = runBlocking {
     rootGraphAs<TestGraph>().inject(this@AppLaunchSmokeTest)
     oldActive = bookContentRepo.all().filter { it.isActive }.map { it.id }
+    oldQueue = upNextStore.data.first()
     oldLayout = gridModeStore.data.first()
     oldOnboarding = onboardingCompletedStore.data.first()
     scanner.scanAndAwait()
@@ -74,6 +86,7 @@ class AppLaunchSmokeTest {
   @After
   fun restoreLibrary() = runBlocking {
     bookContentRepo.setAllInactiveExcept(oldActive)
+    upNextStore.updateData { oldQueue }
     gridModeStore.updateData { oldLayout }
     onboardingCompletedStore.updateData { oldOnboarding }
     Unit
@@ -104,6 +117,56 @@ class AppLaunchSmokeTest {
   @OptIn(ExperimentalTestApi::class)
   fun bookOverviewBooksRestoresScrollPositionAfterPlaybackBack() {
     assertBookOverviewRestoresScrollPosition(GridMode.BOOKS)
+  }
+
+  @Test
+  @OptIn(ExperimentalTestApi::class)
+  fun booksKeepsUpNextPositionAfterPlaybackBack() = checkQueuePosition(GridMode.BOOKS)
+
+  @Test
+  @OptIn(ExperimentalTestApi::class)
+  fun gridKeepsUpNextPositionAfterPlaybackBack() = checkQueuePosition(GridMode.GRID)
+
+  @Test
+  @OptIn(ExperimentalTestApi::class)
+  fun listKeepsUpNextPositionAfterPlaybackBack() = checkQueuePosition(GridMode.LIST)
+
+  @OptIn(ExperimentalTestApi::class)
+  private fun checkQueuePosition(mode: GridMode) {
+    prepareScrollableLibrary(mode)
+    runBlocking {
+      bookContentRepo.update(BookId("scroll-test-book-0")) { it.copy(positionInChapter = 30_000L) }
+      upNextStore.updateData { listOf(BookId("scroll-test-book-29"), BookId("scroll-test-book-28")) }
+    }
+    ActivityScenario.launch(MainActivity::class.java).use {
+      composeRule.waitUntilAtLeastOneExists(hasScrollToIndexAction(), 10_000)
+      // Scroll past the Current header and its single book so Up next is at the top.
+      composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+      val queuedBook = hasTestTag("upnext:book:scroll-test-book-29")
+      val tile = composeRule.onNode(queuedBook)
+      val top = tile.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+      tile.performTouchInput { click() }
+      composeRule.waitUntilAtLeastOneExists(hasContentDescription("Close"), 10_000)
+      UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+      composeRule.waitUntilAtLeastOneExists(queuedBook, 10_000)
+      tile.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top shouldBe top
+    }
+  }
+
+  @Test
+  @OptIn(ExperimentalTestApi::class)
+  fun queuingFirstBookRevealsUpNext() {
+    prepareScrollableLibrary(GridMode.BOOKS)
+    runBlocking { upNextStore.updateData { emptyList() } }
+    ActivityScenario.launch(MainActivity::class.java).use {
+      composeRule.waitUntilAtLeastOneExists(hasScrollToIndexAction(), 10_000)
+      composeRule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+      val header = hasTestTag("shelf-header:upnext")
+      composeRule.onNode(header).assertDoesNotExist()
+      runBlocking { upNextStore.updateData { listOf(BookId("scroll-test-book-29")) } }
+      composeRule.waitUntilAtLeastOneExists(header, 10_000)
+      composeRule.onNode(header).assertIsDisplayed()
+    }
   }
 
   @Test

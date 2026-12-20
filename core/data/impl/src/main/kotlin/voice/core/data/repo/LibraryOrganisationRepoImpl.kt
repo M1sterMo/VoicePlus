@@ -38,9 +38,14 @@ public class LibraryOrganisationRepoImpl(private val db: AppDb) : LibraryOrganis
     LibraryChange(before, after, charactersBefore, characters.all())
   }
 
-  override suspend fun createShelf(name: String): LibraryChange = edit { state ->
+  override suspend fun createShelf(
+    name: String,
+    books: Set<BookId>,
+  ): LibraryChange = edit { state ->
     val position = (state.shelves.filterNot { it.id == LibraryShelf.OTHER }.maxOfOrNull { it.position } ?: -1) + 1
-    state.copy(shelves = state.shelves + LibraryShelf(UUID.randomUUID().toString(), state.shelfName(name), position))
+    val shelf = LibraryShelf(UUID.randomUUID().toString(), state.shelfName(name), position)
+    val created = state.copy(shelves = state.shelves + shelf)
+    if (books.isEmpty()) created else created.moveBooks(books, shelf.id)
   }
 
   override suspend fun renameShelf(
@@ -83,8 +88,7 @@ public class LibraryOrganisationRepoImpl(private val db: AppDb) : LibraryOrganis
     books: Set<BookId>,
     shelfId: String,
   ): LibraryChange = edit { state ->
-    val ids = books.map { it.value }.toSet()
-    state.moveItems(state.placements.filter { it.bookId in ids }.map { it.itemId }.toSet(), shelfId)
+    state.moveBooks(books, shelfId)
   }
 
   override suspend fun reorder(
@@ -222,6 +226,14 @@ private fun LibraryOrganisation.withOrder(
 ): LibraryOrganisation {
   val positions = keys.withIndex().associate { it.value to it.index }
   return copy(placements = placements.map { if (it.shelfId == shelf) it.copy(position = positions[it.itemId] ?: it.position) else it })
+}
+
+private fun LibraryOrganisation.moveBooks(
+  books: Set<BookId>,
+  shelfId: String,
+): LibraryOrganisation {
+  val ids = books.map { it.value }.toSet()
+  return moveItems(placements.filter { it.bookId in ids }.map { it.itemId }.toSet(), shelfId)
 }
 
 private fun LibraryOrganisation.moveItems(

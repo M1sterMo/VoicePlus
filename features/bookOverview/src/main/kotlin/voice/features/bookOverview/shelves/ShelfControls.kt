@@ -292,6 +292,14 @@ internal fun ShelfControls(
         when (dialog) {
           is ShelfDialog.Menu -> {
             Text(name(dialog.id), Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+            if (dialog.id == LibraryShelf.OTHER) {
+              Text(
+                stringResource(StringsR.string.library_other_explanation),
+                Modifier.padding(horizontal = 16.dp),
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+            ShelfAction(stringResource(StringsR.string.library_new_shelf)) { model.dialog = ShelfDialog.Name(null) }
             ShelfAction(stringResource(StringsR.string.library_sort)) { model.dialog = ShelfDialog.Sort(dialog.id) }
             ShelfAction(
               if (model.filter ==
@@ -333,6 +341,9 @@ internal fun ShelfControls(
               Modifier.padding(horizontal = 16.dp),
               style = MaterialTheme.typography.bodyMedium,
             )
+            ShelfAction(stringResource(StringsR.string.library_new_shelf), enabled = !model.busy) {
+              model.dialog = ShelfDialog.Name(null, books = dialog.books)
+            }
             organisation.shelves.sortedBy {
               it.position
             }.forEach { shelf -> ShelfAction(name(shelf.id), enabled = !model.busy) { model.moveTo(shelf.id) } }

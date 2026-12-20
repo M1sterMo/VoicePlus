@@ -294,15 +294,12 @@ class ShelvesLibraryTest {
       books.setAllInactiveExcept(ids)
       organisation.saveSeries(null, "Chrysalis", ids.take(3))
     }
-    fun option(label: String) {
-      compose.onNodeWithContentDescription("Library options").performClick()
-      compose.onNodeWithText(label).performClick()
-    }
-
-    // Organising starts from a shelf's own menu; its options then sit in the top bar.
-    fun organise() {
+    fun openShelfMenu() {
       compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("Organise Other books"))
       compose.onNodeWithContentDescription("Organise Other books").performClick()
+    }
+    fun organise() {
+      openShelfMenu()
       compose.onNodeWithText("Organise library").performClick()
     }
     fun scrollTo(tag: String) {
@@ -319,12 +316,11 @@ class ShelvesLibraryTest {
           compose.waitUntil(15_000) { compose.onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes().isNotEmpty() }
           scrollTo("current:book:${ids[1].value}")
           compose.onNodeWithTag("current:book:${ids[1].value}").assertIsDisplayed()
-          organise()
-          option("New shelf")
+          openShelfMenu()
+          compose.onNodeWithText("New shelf").performClick()
           compose.onNodeWithText("Shelf name").performTextInput("Fantasy")
           compose.onNodeWithText("Create").performClick()
           compose.waitUntil(10_000) { runBlocking { organisation.get().shelves.any { it.name == "Fantasy" } } }
-          compose.onNodeWithText("Done").performClick()
           val fantasy = runBlocking { organisation.get().shelves.single { it.name == "Fantasy" }.id }.also(created::add)
           // Organise mode supports a direct long-press drag from a book to a shelf heading.
           organise()

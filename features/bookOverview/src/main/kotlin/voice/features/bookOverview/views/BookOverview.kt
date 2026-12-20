@@ -324,13 +324,22 @@ fun BookOverviewScreen(
       scrollState.restore(viewState.layoutMode, listState, gridState, keys)
     }
   }
-  // Queueing a first book adds the Up next shelf above the top row, and lazy lists keep the row that
-  // was first in place, which would leave the new shelf just off screen. Follow it when near the top.
-  val upNextRows = sections.find { it.upNext }?.let { 1 + it.entries.size }
-  LaunchedEffect(upNextRows != null) {
-    if (upNextRows != null) {
-      if (listState.firstVisibleItemIndex <= upNextRows) listState.animateScrollToItem(0)
-      if (gridState.firstVisibleItemIndex <= upNextRows) gridState.animateScrollToItem(0)
+  // Only follow the first enqueue while the library is open. On return from the player the
+  // loading state has an empty queue, so take the first loaded queue as the baseline.
+  if (loaded) {
+    val queueEmpty = viewState.upNext.isEmpty()
+    var wasEmpty by remember { mutableStateOf(queueEmpty) }
+    LaunchedEffect(queueEmpty) {
+      val firstEnqueue = wasEmpty && !queueEmpty
+      wasEmpty = queueEmpty
+      if (!firstEnqueue) return@LaunchedEffect
+      // Lazy layouts keep the previously visible row in place, hiding the new shelf above it.
+      val upNextRows = sections.find { it.upNext }?.let { 1 + it.entries.size } ?: return@LaunchedEffect
+      when (viewState.layoutMode) {
+        BookOverviewLayoutMode.List -> if (listState.firstVisibleItemIndex <= upNextRows) listState.animateScrollToItem(0)
+        BookOverviewLayoutMode.Grid, BookOverviewLayoutMode.Books ->
+          if (gridState.firstVisibleItemIndex <= upNextRows) gridState.animateScrollToItem(0)
+      }
     }
   }
   LaunchedEffect(loaded, openSeries, seriesEntries.map { it.key }) {

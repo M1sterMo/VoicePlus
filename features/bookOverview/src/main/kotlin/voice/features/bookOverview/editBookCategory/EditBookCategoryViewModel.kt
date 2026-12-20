@@ -81,8 +81,7 @@ class EditBookCategoryViewModel(
 
   /**
    * Stats date a finish from completion records, so a hand-marked one needs its own. Marking the
-   * same book completed again on the same day (say after an accidental tap on play) is the same
-   * finish, not a second one.
+   * same book completed on the same day or without listening again corrects the status of that finish.
    */
   private suspend fun recordCompletion(
     bookId: BookId,
@@ -90,8 +89,12 @@ class EditBookCategoryViewModel(
     positionMs: Long,
     now: Instant,
   ) {
-    val lastFinish = sessionRepo.sessions(bookId).first().firstOrNull { it.isCompletion }
-    if (lastFinish != null && sameDay(lastFinish.endedAt, now)) return
+    val history = sessionRepo.sessions(bookId).first()
+    val lastFinish = history.firstOrNull { it.isCompletion }
+    if (lastFinish != null) {
+      if (sameDay(lastFinish.endedAt, now)) return
+      if (history.none { !it.isCompletionMark && it.startedAt >= lastFinish.endedAt }) return
+    }
     sessionRepo.addSession(
       ListeningSession(
         bookId = bookId,

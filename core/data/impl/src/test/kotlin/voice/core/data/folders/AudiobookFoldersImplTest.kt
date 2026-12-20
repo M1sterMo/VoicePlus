@@ -75,4 +75,13 @@ class AudiobookFoldersImplTest {
     withAccess.last() shouldBe listOf(folder)
     withoutAccess.last() shouldBe emptyList()
   }
+
+  @Test
+  fun `a rejected tree is unavailable and does not block valid folders`() = runTest {
+    val rejected = "content://com.android.externalstorage.documents/document/invalid".toUri()
+    grants.addAll(listOf(rejected, folder))
+    stores.getValue(FolderType.Root).updateData { setOf(rejected, folder) }
+    folders.all().first().getValue(FolderType.Root).map { it.uri } shouldBe listOf(folder)
+    folders.withoutAccess().first().getValue(FolderType.Root) shouldBe listOf(rejected)
+  }
 }

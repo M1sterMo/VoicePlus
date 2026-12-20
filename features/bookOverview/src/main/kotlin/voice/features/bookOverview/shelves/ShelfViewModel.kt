@@ -28,6 +28,7 @@ internal sealed interface ShelfDialog {
   data class Name(
     val id: String?,
     val name: String = "",
+    val books: Set<BookId> = emptySet(),
   ) : ShelfDialog
   data class Move(val books: Set<BookId>) : ShelfDialog
   data class Menu(val id: String) : ShelfDialog
@@ -184,7 +185,7 @@ class ShelfViewModel(
   internal fun saveName() {
     val current = dialog as? ShelfDialog.Name ?: return
     change(if (current.id == null) StringsR.string.library_shelf_created else StringsR.string.library_shelf_renamed) {
-      if (current.id == null) repo.createShelf(current.name) else repo.renameShelf(current.id, current.name)
+      if (current.id == null) repo.createShelf(current.name, current.books) else repo.renameShelf(current.id, current.name)
     }
   }
 

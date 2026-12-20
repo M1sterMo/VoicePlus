@@ -965,7 +965,7 @@ private fun FinishDatePicker(
 }
 
 /** Days from the first listen to the finish, counting both; null when either end is unknown. */
-private fun FinishedBookStats.daysToFinish(): Int? {
+internal fun FinishedBookStats.daysToFinish(): Int? {
   val start = readStartDate ?: return null
   val end = finishedDate ?: return null
   return (end.toEpochDay() - start.toEpochDay() + 1).toInt().takeIf { it > 0 }

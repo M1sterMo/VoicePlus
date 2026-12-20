@@ -21,7 +21,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import voice.core.data.BookId
 import voice.core.data.repo.BookContentRepo
-import voice.core.documentfile.CachedDocumentFile
 import voice.core.documentfile.CachedDocumentFileFactory
 import voice.core.logging.api.Logger
 import kotlin.coroutines.cancellation.CancellationException
@@ -63,11 +62,9 @@ internal constructor(
             .filter {
               it in persistedUris
             }
-            .map { uri ->
-              DocumentFileWithUri(
-                documentFile = uri.toDocumentFile(folderType),
-                uri = uri,
-              )
+            .mapNotNull { uri ->
+              val document = uri.documentUri(folderType) ?: return@mapNotNull null
+              DocumentFileWithUri(cachedDocumentFileFactory.create(document), uri)
             }
           folderType to documentFiles
         }
@@ -79,26 +76,16 @@ internal constructor(
     val flows = FolderType.entries.map { folderType ->
       combine(dataStore(folderType).data, grantsChanged) { uris, _ ->
         val persistedUris = persistedUriPermissions.persistedUris()
-        folderType to uris.filter { it !in persistedUris }
+        folderType to uris.filter { it !in persistedUris || it.documentUri(folderType) == null }
       }
     }
     return combine(flows) { it.toMap() }
   }
 
-  private fun Uri.toDocumentFile(folderType: FolderType): CachedDocumentFile {
-    val uri = when (folderType) {
-      FolderType.SingleFile -> this
-      FolderType.SingleFolder,
-      FolderType.Root,
-      FolderType.Author,
-      -> {
-        DocumentsContract.buildDocumentUriUsingTree(
-          this,
-          DocumentsContract.getTreeDocumentId(this),
-        )
-      }
-    }
-    return cachedDocumentFileFactory.create(uri)
+  private fun Uri.documentUri(folderType: FolderType): Uri? {
+    if (folderType == FolderType.SingleFile) return this
+    val tree = treeIdOrNull() ?: return null
+    return DocumentsContract.buildDocumentUriUsingTree(this, tree)
   }
 
   public override fun add(

@@ -1,5 +1,8 @@
 package voice.core.ui
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -25,21 +28,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import voice.core.data.Book
 import voice.core.data.BookId
+import voice.core.data.ChapterId
 import voice.core.data.repo.BookRepository
 import voice.core.data.repo.LibraryOrganisationRepo
 import voice.core.data.seriesNameOf
 import voice.core.data.shownSynopsis
+import voice.core.data.toUri
 import voice.core.strings.R as StringsR
 
 @Immutable
@@ -55,6 +64,8 @@ data class AboutBookState(
   val genre: String?,
   val length: String,
   val synopsis: String?,
+  val file: ChapterId,
+  val multipleFiles: Boolean,
 )
 
 /** The book's About state, kept current as it is rated, edited or re-scanned; null once it is gone. */
@@ -78,6 +89,8 @@ private fun Book.aboutBookState(series: String?): AboutBookState = AboutBookStat
   genre = content.genre?.takeIf { it.isNotBlank() },
   length = formatTime(duration),
   synopsis = content.shownSynopsis,
+  file = content.currentChapter,
+  multipleFiles = chapters.size > 1,
 )
 
 /** The book's details, its star rating and its synopsis, from the library or the player. */
@@ -121,8 +134,44 @@ fun AboutBookSheet(
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOfNotNull(series, state.genre, state.length).forEach { Chip(it) }
       }
+      AudioFile(state.file, state.multipleFiles)
       Synopsis(state.synopsis, onEdit)
     }
+  }
+}
+
+@Composable
+private fun AudioFile(
+  file: ChapterId,
+  multipleFiles: Boolean,
+) {
+  val resolver = LocalContext.current.contentResolver
+  val name by produceState<String?>(null, file) {
+    value = null
+    value = withContext(Dispatchers.IO) { resolver.audioFileName(file.toUri()) }
+  }
+  name?.let {
+    Column {
+      Text(
+        stringResource(if (multipleFiles) StringsR.string.about_book_current_file else StringsR.string.about_book_file),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(it, style = MaterialTheme.typography.bodyMedium)
+    }
+  }
+}
+
+private fun ContentResolver.audioFileName(uri: Uri): String? {
+  if (uri.scheme == ContentResolver.SCHEME_FILE) return uri.lastPathSegment
+  // Document ids can be opaque. Ask for the provider's display name while the sheet is open.
+  return try {
+    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+      val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+      if (index >= 0 && cursor.moveToFirst()) cursor.getString(index)?.takeIf { it.isNotBlank() } else null
+    }
+  } catch (_: RuntimeException) {
+    null
   }
 }
 

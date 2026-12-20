@@ -207,6 +207,8 @@ class LibrarySessionCallback(
     val sessionCommands = ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
       .buildUpon()
       .add(SessionCommand(CustomCommand.CUSTOM_COMMAND_ACTION, Bundle.EMPTY))
+      .add(CustomCommand.skipBack)
+      .add(CustomCommand.skipForward)
       .build()
     return ConnectionResult.accept(sessionCommands, ConnectionResult.DEFAULT_PLAYER_COMMANDS)
   }

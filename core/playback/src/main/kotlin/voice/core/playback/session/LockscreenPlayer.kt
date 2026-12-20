@@ -55,6 +55,10 @@ class LockscreenPlayer(
       }
     }
     scope.launch {
+      // Paused playback may have no further chapter events to refresh an edited title.
+      voicePlayer.singleFileTitle.collect { invalidateState() }
+    }
+    scope.launch {
       chapterMarkChangeNotifier.flow.collect {
         invalidateState()
       }
@@ -91,7 +95,7 @@ class LockscreenPlayer(
       LockscreenSliderMode.CHAPTER -> state.forCurrentChapter()
       LockscreenSliderMode.DISABLED -> state.withSeekingDisabled()
     }
-    return sliderState.withSecondaryText()
+    return sliderState.withNowPlayingMetadata()
   }
 
   override fun handleSeek(
@@ -286,24 +290,33 @@ class LockscreenPlayer(
       .build()
   }
 
-  private fun State.withSecondaryText(): State {
-    if (secondaryTextMode == LockscreenSecondaryTextMode.AUTHOR) return this
-    val chapterName = voicePlayer.currentChapterMarkInfo()?.name?.takeIf { it.isNotBlank() } ?: return this
+  private fun State.withNowPlayingMetadata(): State {
+    // Keep the queue's file/track labels. Only the active item's title follows book edits.
+    val title = voicePlayer.singleFileTitle.value
+    val chapterName = if (secondaryTextMode == LockscreenSecondaryTextMode.CHAPTER) {
+      voicePlayer.currentChapterMarkInfo()?.name?.takeIf { it.isNotBlank() }
+    } else {
+      null
+    }
+    if (title == null && chapterName == null) return this
     val playlist = getPlaylist()
     val currentItem = playlist.getOrNull(currentMediaItemIndex) ?: return this
     val currentMetadata = currentItem.mediaMetadata ?: currentItem.mediaItem.mediaMetadata
     val metadata = currentMetadata.buildUpon()
-      .setArtist(chapterName)
+      .apply {
+        if (title != null) setTitle(title)
+        if (chapterName != null) setArtist(chapterName)
+      }
       .build()
-    val chapterNameItem = currentItem.buildUpon()
+    val updatedItem = currentItem.buildUpon()
       .setMediaItem(currentItem.mediaItem.buildUpon().setMediaMetadata(metadata).build())
       .setMediaMetadata(metadata)
       .build()
-    val chapterNamePlaylist = playlist.toMutableList().apply {
-      this[currentMediaItemIndex] = chapterNameItem
+    val updatedPlaylist = playlist.toMutableList().apply {
+      this[currentMediaItemIndex] = updatedItem
     }
     return buildUpon()
-      .setPlaylist(chapterNamePlaylist)
+      .setPlaylist(updatedPlaylist)
       .build()
   }
 

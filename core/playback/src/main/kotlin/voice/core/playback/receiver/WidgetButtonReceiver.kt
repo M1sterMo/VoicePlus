@@ -40,14 +40,8 @@ class WidgetButtonReceiver : BroadcastReceiver() {
           player.awaitConnect()
           when (action) {
             Action.PlayPause -> player.playPause()
-            Action.FastForward -> {
-              player.fastForward()
-              player.play()
-            }
-            Action.Rewind -> {
-              player.rewind()
-              player.play()
-            }
+            Action.FastForward -> player.skipFromWidget(forward = true)
+            Action.Rewind -> player.skipFromWidget(forward = false)
             Action.PreviousChapter -> player.previous()
             Action.NextChapter -> player.next()
           }
