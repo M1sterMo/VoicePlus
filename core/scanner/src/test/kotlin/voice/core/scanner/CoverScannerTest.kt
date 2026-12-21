@@ -136,6 +136,25 @@ class CoverScannerTest {
   }
 
   @Test
+  fun `an upgrade retries cached MKA misses without rereading other books`() = runTest {
+    val matroska = book("audio.MKA")
+    val mp3 = book("chapter.mp3")
+    val books = listOf(matroska, mp3)
+    noEmbeddedCover.updateData {
+      books.map { book ->
+        val files = book.chapters.map { Triple(it.id.value, it.fileLastModified, it.fileSize) }
+        "${book.id.value}|${files.hashCode()}"
+      }.toSet()
+    }
+    embeddedCover = true
+
+    scanner.scan(books)
+
+    extractions shouldBe 1
+    adopted.single().readText() shouldBe "embedded"
+  }
+
+  @Test
   fun `an embedded cover is adopted`() = runTest {
     val book = book("1.mp3")
     embeddedCover = true

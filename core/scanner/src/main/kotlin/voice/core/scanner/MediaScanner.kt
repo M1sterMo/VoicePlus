@@ -74,7 +74,9 @@ internal class MediaScanner(
     // folder that lists no entries was emptied, like when its books moved to another folder, so it
     // doesn't hold reconciling back. A partial failure deeper inside a folder is not detected.
     val aConfiguredFolderIsUnlisted = folders.values.flatten().any { !it.childrenListed }
-    val reconciles = files.isNotEmpty() && !aConfiguredFolderIsUnlisted
+    // A rejected tree is absent from the list of readable folders, just like a revoked grant.
+    val reconciles = files.isNotEmpty() && !aConfiguredFolderIsUnlisted &&
+      audiobookFolders.withoutAccess().first().values.all { it.isEmpty() }
     // before the books found again are reconciled, so they can be told apart from the ones that moved
     val previousBooks = PreviousBooks(
       library = contentRepo.all(),

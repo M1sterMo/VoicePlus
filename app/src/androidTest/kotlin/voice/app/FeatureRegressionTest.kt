@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -56,11 +57,15 @@ import voice.core.data.store.GridModeStore
 import voice.core.data.store.OnboardingCompletedStore
 import voice.core.scanner.BookEditDraftStore
 import voice.core.scanner.MediaScanTrigger
+import voice.core.sleeptimer.SleepTimer
+import voice.core.sleeptimer.SleepTimerMode
 import voice.navigation.Destination
 import voice.navigation.Navigator
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.Instant
+import kotlin.math.abs
+import kotlin.time.Duration.Companion.minutes
 import androidx.test.espresso.action.ViewActions.pressBack as pressBackAction
 import androidx.test.espresso.matcher.RootMatchers.isDialog as isDialogRoot
 
@@ -78,6 +83,8 @@ class FeatureRegressionTest {
   @Inject lateinit var overrides: ChapterNameOverrideRepo
 
   @Inject lateinit var scanner: MediaScanTrigger
+
+  @Inject lateinit var sleepTimer: SleepTimer
 
   @Inject lateinit var drafts: BookEditDraftStore
 
@@ -99,6 +106,47 @@ class FeatureRegressionTest {
 
   @Test
   fun booksSearchLongPressOpensMenuAndTapOpensBook() = searchMenu(GridMode.BOOKS)
+
+  @Test
+  fun sleepTimerFitsInsideCoverArtwork() = withFixture(GridMode.BOOKS) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val directory = File(instrumentation.targetContext.filesDir, "books-demo").apply { mkdirs() }
+    val art = File(directory, "chrysalis-4.jpg")
+    if (art.isFile) runBlocking { books.update(bookId) { it.copy(cover = art) } }
+    ActivityScenario.launch(MainActivity::class.java).use {
+      search()
+      compose.onNode(searchResult).performClick()
+      compose.waitUntilAtLeastOneExists(hasText("Chapter 12"), 10_000)
+      val timer = hasContentDescription("Sleep timer")
+      fun checkBadge(
+        label: String,
+        mode: SleepTimerMode,
+        name: String,
+        jacket: Boolean,
+      ) {
+        compose.runOnIdle { sleepTimer.enable(mode) }
+        compose.waitUntilAtLeastOneExists(timer and hasText(label), 10_000)
+        val device = UiDevice.getInstance(instrumentation)
+        device.waitForIdle()
+        val cover = compose.onNodeWithContentDescription("Cover").getUnclippedBoundsInRoot()
+        val pill = compose.onNode(timer and hasText(label)).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val top = (pill.top - cover.top).value
+        val right = (cover.right - pill.right).value - if (jacket) 8f else 0f
+        check(abs(top - 4f) < 1f && abs(right - 4f) < 1f) { "Unexpected timer insets top=$top right=$right" }
+        check((pill.bottom - pill.top).value < 40f) { "Oversized timer $pill" }
+        device.takeScreenshot(File(directory, "timer-$name.png"))
+      }
+      try {
+        checkBadge("22:00", SleepTimerMode.TimedWithDuration(22.minutes), "duration", jacket = true)
+        checkBadge("End of 2 Chapters", SleepTimerMode.EndOfChapter(2), "chapters", jacket = true)
+        runBlocking { layout.updateData { GridMode.GRID } }
+        checkBadge("1:30:00", SleepTimerMode.TimedWithDuration(90.minutes), "flat", jacket = false)
+      } finally {
+        compose.runOnIdle { sleepTimer.disable() }
+      }
+      compose.waitUntil(10_000) { compose.onAllNodes(timer).fetchSemanticsNodes().isEmpty() }
+    }
+  }
 
   @Test
   fun bookEditorCancelAndSavePreservePlaybackAndSurviveRecreation() = withFixture(GridMode.BOOKS) {

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,9 +64,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import voice.core.data.BookId
 import voice.core.ui.RatingLabel
+import voice.core.ui.jacketFront
 import voice.core.ui.shadeFilter
 import voice.core.ui.sharedBookCover
 import voice.features.bookOverview.overview.BookOverviewItemViewState
@@ -245,6 +250,7 @@ internal fun GridBook(
       onLongClick = onBookLongClick?.let { { it(book.id) } },
     ),
     sharedTransitionScope = sharedTransitionScope,
+    coverModifier = Modifier.testTag("library-book-cover:${book.id.value}"),
     compact = compact,
   )
 }
@@ -317,7 +323,7 @@ internal fun GridBookBody(
               .padding(6.dp),
           )
         }
-        TileTimeChip(book, compact, chipModifier.align(Alignment.BottomStart).padding(6.dp))
+        TileTimeChip(book, compact, jacket = false, modifier = chipModifier)
       }
     }
     TileDetails(book, title, overline, compact, detailsModifier)
@@ -374,7 +380,7 @@ internal fun TileDetails(
     }
     val rated = book.rating?.let { pluralStringResource(StringsR.plurals.rating_label, it, it) }
     // The time on the cover is read here, after the title and author, and in full.
-    val spoken = listOfNotNull(book.author, book.tileTime(compact = false).ifEmpty { null }, rated ?: percent).joinToString(", ")
+    val spoken = listOfNotNull(book.author, book.statusLabel(tile = true).ifEmpty { null }, rated ?: percent).joinToString(", ")
     Row(
       modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
       verticalAlignment = Alignment.CenterVertically,
@@ -398,18 +404,25 @@ internal fun TileDetails(
 
 /** The book's time as a chip on its cover, in Grid and Books. */
 @Composable
-internal fun TileTimeChip(
+internal fun BoxScope.TileTimeChip(
   book: BookOverviewItemViewState,
   compact: Boolean,
+  jacket: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val time = book.tileTime(compact)
-  if (time.isNotEmpty()) CoverChip(time, compact, modifier.clearAndSetSemantics {})
+  val time = book.statusLabel(tile = true)
+  if (time.isEmpty()) return
+  // Measure the inset from the artwork. A jacket also has pages on the right and a board below.
+  val front = if (jacket) modifier.jacketFront(compact) else modifier
+  CoverChip(
+    time,
+    compact,
+    front.align(AbsoluteAlignment.BottomLeft)
+      .padding(6.dp)
+      .testTag("library-book-time:${book.id.value}")
+      .clearAndSetSemantics {},
+  )
 }
-
-/** The time on a tile's cover. Three to a row leaves no room for "left"; the bar and percentage say it. */
-@Composable
-private fun BookOverviewItemViewState.tileTime(compact: Boolean): String = statusLabel(tile = true, sayLeft = !compact)
 
 /** A dark label on a cover, legible on any artwork: a book's time, a series' book count. */
 @Composable
@@ -425,9 +438,12 @@ internal fun CoverChip(
       .padding(horizontal = 8.dp),
     contentAlignment = Alignment.Center,
   ) {
+    val style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
     Text(
       text,
-      style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+      style = style,
+      // Keep the full remaining-time label, including "left", on narrow three-column covers.
+      autoSize = if (compact) TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize) else null,
       color = Color.White,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,

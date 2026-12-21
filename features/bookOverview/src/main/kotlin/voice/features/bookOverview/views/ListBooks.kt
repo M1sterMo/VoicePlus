@@ -294,17 +294,11 @@ internal fun StatusWithRating(
  * (Discussion #32), written like "14h 20m". A shelf sorted by length shows every book's length.
  * A finished book in a list row says when it was finished instead; a tile has no room for that,
  * and its medal already says it. Empty while a book's length is still unknown.
- *
- * @param sayLeft false drops the word "left", where the bar and percentage already say it.
  */
 @Composable
-internal fun BookOverviewItemViewState.statusLabel(
-  tile: Boolean = false,
-  sayLeft: Boolean = true,
-): String {
+internal fun BookOverviewItemViewState.statusLabel(tile: Boolean = false): String {
   val listening = !showLength && !finished && progress > 0f
   return when {
-    listening && !sayLeft -> formatShortTime(remainingMs)
     listening -> stringResource(StringsR.string.book_time_left, formatShortTime(remainingMs))
     durationMs <= 0 && !finished -> ""
     showLength || !finished || tile -> if (durationMs > 0) formatShortTime(durationMs) else ""

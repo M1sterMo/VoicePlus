@@ -46,6 +46,16 @@ import coil.request.ImageRequest
 import voice.core.data.BookId
 import kotlin.math.roundToInt
 
+private fun jacketDepth(compact: Boolean) = if (compact) 4.dp else 6.dp
+private val jacketDrop = 2.dp
+private val jacketOverhang = 2.dp
+
+/** Keep overlays inside the front artwork, clear of the pages and back board. */
+fun Modifier.jacketFront(compact: Boolean): Modifier = absolutePadding(
+  right = jacketDepth(compact) + jacketOverhang,
+  bottom = jacketDrop + jacketOverhang,
+)
+
 /**
  * A 2:3 book jacket with spine and page edge, used by the library's Books layout and the player.
  * The jacket is drawn into the cover image once as it loads (see [JacketTransformation]), so on
@@ -69,9 +79,9 @@ fun BookshelfCover(
   val paperShade = lerp(paper, colors.outline, 0.25f)
   val board = lerp(colors.surfaceContainerHighest, Color.Black, 0.6f)
   val artBackground = colors.surfaceContainerHighest
-  val depth = if (compact) 4.dp else 6.dp
-  val drop = 2.dp
-  val overhang = 2.dp
+  val depth = jacketDepth(compact)
+  val drop = jacketDrop
+  val overhang = jacketOverhang
   val density = LocalDensity.current
   val context = LocalContext.current
   // Drawn at the size the jacket settles at, and drawn again when that changes, so at rest it is never stretched.
@@ -142,7 +152,7 @@ fun BookshelfCover(
       Box(
         Modifier
           .fillMaxSize()
-          .absolutePadding(right = depth + overhang, bottom = drop + overhang)
+          .jacketFront(compact)
           .background(shadow.compositeOver(artBackground), jacketShape),
       )
     }

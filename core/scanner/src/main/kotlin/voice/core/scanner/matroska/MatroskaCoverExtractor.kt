@@ -1,6 +1,7 @@
 package voice.core.scanner.matroska
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import dev.zacsweers.metro.Inject
 import org.ebml.EBMLReader
@@ -19,8 +20,6 @@ internal class MatroskaCoverExtractor(private val context: Context) {
 
   private data class AttachmentInfo(
     val filename: String?,
-    val mimeType: String?,
-    val description: String?,
     val data: ByteArray,
     val priority: Int,
   )
@@ -41,7 +40,7 @@ internal class MatroskaCoverExtractor(private val context: Context) {
           throw MatroskaParseException("Expected Segment element")
         }
 
-        val attachments = mutableListOf<AttachmentInfo>()
+        var best: AttachmentInfo? = null
 
         segment.forEachChild(dataSource, reader) { child ->
           if (child.isType(MatroskaDocTypes.Attachments)) {
@@ -49,15 +48,15 @@ internal class MatroskaCoverExtractor(private val context: Context) {
             child.forEachChild(dataSource, reader) { attachmentChild ->
               if (attachmentChild.isType(MatroskaDocTypes.AttachedFile)) {
                 val attachment = processAttachment(dataSource, reader, attachmentChild)
-                if (attachment != null) {
-                  attachments.add(attachment)
+                if (attachment != null && attachment.priority > (best?.priority ?: Int.MIN_VALUE)) {
+                  best = attachment
                 }
               }
             }
           }
         }
 
-        val bestCover = findBestCover(attachments)
+        val bestCover = best
         if (bestCover != null) {
           outputFile.writeBytes(bestCover.data)
           Logger.d("Extracted cover: ${bestCover.filename} (priority: ${bestCover.priority})")
@@ -82,7 +81,6 @@ internal class MatroskaCoverExtractor(private val context: Context) {
     attachedFile: Element,
   ): AttachmentInfo? {
     var filename: String? = null
-    var mimeType: String? = null
     var description: String? = null
     var data: ByteArray? = null
 
@@ -91,10 +89,6 @@ internal class MatroskaCoverExtractor(private val context: Context) {
         child.isType(MatroskaDocTypes.FileName.type) -> {
           filename = child.readString(dataSource)
           Logger.d("Found filename: $filename")
-        }
-        child.isType(MatroskaDocTypes.FileMimeType.type) -> {
-          mimeType = child.readString(dataSource)
-          Logger.d("Found mimetype: $mimeType")
         }
         child.isType(MatroskaDocTypes.FileDescription.type) -> {
           description = child.readString(dataSource)
@@ -108,20 +102,19 @@ internal class MatroskaCoverExtractor(private val context: Context) {
       }
     }
 
-    return if (data != null && isImageMimeType(mimeType)) {
+    return if (data != null && isImageAttachment(data)) {
       val priority = calculatePriority(filename = filename, description = description)
-      AttachmentInfo(filename = filename, mimeType = mimeType, description = description, data = data, priority = priority)
+      AttachmentInfo(filename = filename, data = data, priority = priority)
     } else {
       null
     }
   }
 
-  private fun findBestCover(attachments: List<AttachmentInfo>): AttachmentInfo? {
-    return attachments.maxByOrNull { calculatePriority(filename = it.filename, description = it.description) }
-  }
-
-  private fun isImageMimeType(mimeType: String?): Boolean {
-    return mimeType?.startsWith("image/") == true
+  // Some muxers attach artwork as generic binary data. Inspect the header without allocating a bitmap.
+  private fun isImageAttachment(data: ByteArray): Boolean {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    return bounds.outWidth > 0 && bounds.outHeight > 0
   }
 
   private fun calculatePriority(

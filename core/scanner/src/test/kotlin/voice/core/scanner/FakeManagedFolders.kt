@@ -44,7 +44,9 @@ internal class FakeManagedFolders : AudiobookFolders {
     }
   }
 
-  override fun withoutAccess(): Flow<Map<FolderType, List<Uri>>> = state.map { byType -> byType.mapValues { emptyList() } }
+  val unavailable = MutableStateFlow<Map<FolderType, List<Uri>>>(emptyMap())
+
+  override fun withoutAccess(): Flow<Map<FolderType, List<Uri>>> = unavailable
 
   override fun add(
     uri: Uri,

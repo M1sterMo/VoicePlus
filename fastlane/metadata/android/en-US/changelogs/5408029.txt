@@ -1,0 +1,7 @@
+Android media controls show your saved book title. Widget skips keep paused books paused, and playback progress updates again after calls.
+
+Listening stats group duplicate finishes and recover days to finish when listening dates are available.
+
+Up next keeps your place. Cover badges say “left” for remaining time. The smaller sleep timer shows a moon icon.
+
+Create shelves while moving books and check filenames in About this book. Improved MKA covers, sorting, scanning and pause accuracy.

@@ -1,9 +1,11 @@
 package voice.core.playback.player
 
 import android.os.Looper
+import androidx.media3.common.FlagSet
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaSession
 import androidx.media3.test.utils.FakeMediaSource
 import androidx.media3.test.utils.FakeTimeline
@@ -21,6 +23,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +35,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -55,6 +59,7 @@ import voice.core.logging.api.Logger
 import voice.core.playback.ChapterMarkChangeNotifier
 import voice.core.playback.LivePlaybackState
 import voice.core.playback.MemoryDataStore
+import voice.core.playback.PlayerController
 import voice.core.playback.history.PlaybackIntentHolder
 import voice.core.playback.misc.Decibel
 import voice.core.playback.misc.VolumeGain
@@ -63,6 +68,7 @@ import voice.core.playback.session.MediaId
 import voice.core.playback.session.MediaItemProvider
 import voice.core.playback.session.search.book
 import voice.core.playback.session.toMediaIdOrNull
+import voice.core.playback.skipWhenReady
 import voice.core.playback.toLivePlaybackState
 import voice.core.sleeptimer.SleepTimer
 import voice.core.sleeptimer.SleepTimerState
@@ -565,17 +571,24 @@ class VoicePlayerTest {
     )
     runCurrent()
 
+    lockscreenPlayer.mediaMetadata.title shouldBe currentBook.content.name
     lockscreenPlayer.mediaMetadata.artist shouldBe currentBook.content.author
 
     secondaryTextModeStore.updateData { LockscreenSecondaryTextMode.CHAPTER }
     runCurrent()
 
+    lockscreenPlayer.mediaMetadata.title shouldBe currentBook.content.name
     lockscreenPlayer.mediaMetadata.artist shouldBe "Later Section"
 
     player.seekTo(5_000)
     Shadows.shadowOf(Looper.getMainLooper()).idle()
     runCurrent()
 
+    lockscreenPlayer.mediaMetadata.artist shouldBe "First Section"
+
+    bookFlow.value = currentBook.update { it.copy(name = "Edited (Volume 2)", nameOverridden = true) }
+    runCurrent()
+    lockscreenPlayer.mediaMetadata.title shouldBe "Edited (Volume 2)"
     lockscreenPlayer.mediaMetadata.artist shouldBe "First Section"
   }
 
@@ -1007,6 +1020,78 @@ class VoicePlayerTest {
         MarkData(it.startMs, it.name ?: "mark ")
       },
     )
+  }
+
+  @Test
+  fun `pausing with auto rewind disabled issues no seek`() = scope.runTest {
+    setMediaItems(listOf(chapter(ChapterMark(startMs = 0, endMs = 10_000, name = null))))
+    player.prepare()
+    awaitReady()
+    player.seekTo(4000)
+    var seeks = 0
+    internalPlayer.addListener(object : Player.Listener {
+      override fun onPositionDiscontinuity(
+        oldPosition: Player.PositionInfo,
+        newPosition: Player.PositionInfo,
+        reason: Int,
+      ) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) seeks++
+      }
+    })
+    playbackIntentHolder.suppressNextSeek = false
+    player.pause()
+    seeks shouldBe 0
+    playbackIntentHolder.suppressNextSeek shouldBe false
+  }
+
+  @Test
+  fun `widget skips wait for the book and preserve playback state`() = scope.runTest {
+    setMediaItems(listOf(chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))))
+    val skip = launch { player.skipWhenReady(bookId, forward = true) }
+    runCurrent()
+    player.prepare()
+    awaitReady()
+    runCurrent()
+    skip.join()
+    player.shouldHavePosition(0, 2000)
+    player.playWhenReady shouldBe false
+    player.play()
+    player.skipWhenReady(bookId, forward = false)
+    player.shouldHavePosition(0, 0)
+    player.playWhenReady shouldBe true
+  }
+
+  @Test
+  fun `progress restarts when a call ends without a change to playWhenReady`() = scope.runTest {
+    setMediaItems(listOf(chapter(ChapterMark(startMs = 0, endMs = 60_000, name = null))))
+    player.prepare()
+    awaitReady()
+    val item = requireNotNull(player.currentMediaItem)
+    val listener = slot<Player.Listener>()
+    val controller = mockk<MediaController> {
+      every { addListener(capture(listener)) } just Runs
+      every { removeListener(any()) } just Runs
+      every { currentMediaItem } returns item
+      every { mediaMetadata } returns item.mediaMetadata
+      every { playbackParameters } returns PlaybackParameters.DEFAULT
+      every { isPlaying } returns false
+      every { currentPosition } returns 1000L
+    }
+    val wrapper = mockk<PlayerController> {
+      coEvery { awaitConnect() } returns controller
+      every { livePlaybackStateFlow(bookId) } answers { callOriginal() }
+    }
+    val positions = mutableListOf<Long?>()
+    val observation = backgroundScope.launch { wrapper.livePlaybackStateFlow(bookId).collect { positions.add(it?.positionMs) } }
+    runCurrent()
+    positions shouldBe listOf(1000L)
+    every { controller.isPlaying } returns true
+    listener.captured.onEvents(controller, Player.Events(FlagSet.Builder().add(Player.EVENT_IS_PLAYING_CHANGED).build()))
+    runCurrent()
+    every { controller.currentPosition } returns 1250L
+    advanceTimeBy(251)
+    positions.last() shouldBe 1250L
+    observation.cancel()
   }
 
   private fun awaitReady() {

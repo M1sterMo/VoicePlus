@@ -137,21 +137,21 @@ internal object NaturalComparator : Comparator<String> {
     lhs: Char,
     rhs: Char,
   ): Int {
-    if (lhs.isLetter() && rhs.isLetter()) {
-      val collatorDiff = collator.compare(lhs.toString(), rhs.toString())
-      if (collatorDiff != 0) {
-        return collatorDiff
-      }
+    // A number run (including leading spaces) must compare as one block. Keep the extension
+    // separator ahead of that block so track.mp3 still precedes track2.mp3 in an audiobook.
+    val groupDiff = lhs.sortGroup() - rhs.sortGroup()
+    if (groupDiff != 0) return groupDiff
+    val collatorDiff = collator.compare(lhs.toString(), rhs.toString())
+    if (collatorDiff != 0) {
+      return collatorDiff
     }
+    return lhs.lowercaseChar() - rhs.lowercaseChar()
+  }
 
-    val diff1 = lhs.uppercaseChar() - rhs.uppercaseChar()
-    if (diff1 != 0) {
-      val diff2 = lhs.lowercaseChar() - rhs.lowercaseChar()
-      if (diff2 != 0) {
-        return diff2
-      }
-    }
-    return 0
+  private fun Char.sortGroup(): Int = when {
+    this == '.' -> 0
+    this == ' ' || isDecimalDigit(this) -> 1
+    else -> 2
   }
 
   private fun skipDigits(

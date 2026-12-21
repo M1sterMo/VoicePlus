@@ -24,4 +24,12 @@ class CustomCommandTest {
       CustomCommand.parse(command.toSessionCommand(), Bundle.EMPTY) shouldBe command
     }
   }
+
+  @Test
+  fun `timed skip buttons retain their direction when a car sends only the action id`() {
+    for (command in listOf(CustomCommand.SeekBack, CustomCommand.SeekForward)) {
+      val id = command.toSessionCommand().customAction
+      CustomCommand.parse(androidx.media3.session.SessionCommand(id, Bundle.EMPTY), Bundle.EMPTY) shouldBe command
+    }
+  }
 }

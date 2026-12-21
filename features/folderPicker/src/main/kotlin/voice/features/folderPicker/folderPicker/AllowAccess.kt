@@ -48,7 +48,12 @@ internal fun rememberAllowAccess(
         FolderType.Author,
         -> {
           // the picker ignores a tree uri as the place to start
-          treeLauncher.launch(DocumentsContract.buildDocumentUriUsingTree(item.id, DocumentsContract.getTreeDocumentId(item.id)))
+          val initial = try {
+            DocumentsContract.buildDocumentUriUsingTree(item.id, DocumentsContract.getTreeDocumentId(item.id))
+          } catch (_: IllegalArgumentException) {
+            null
+          }
+          treeLauncher.launch(initial)
         }
       }
     } catch (e: ActivityNotFoundException) {

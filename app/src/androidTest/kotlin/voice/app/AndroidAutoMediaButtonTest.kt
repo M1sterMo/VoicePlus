@@ -9,6 +9,7 @@ import androidx.datastore.core.DataStore
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,6 +104,18 @@ class AndroidAutoMediaButtonTest {
         )
         withContext(Dispatchers.Main) {
           (activeSession.isAutoCompanionController(controller) || activeSession.isAutomotiveController(controller)) shouldBe isCar
+        }
+        if (isCar) {
+          // Emulate a platform controller returning only the action id, without command extras.
+          for ((action, expected) in listOf("voice.seekBack" to 50_000L, "voice.seekForward" to 70_000L)) {
+            withContext(Dispatchers.Main) {
+              val command = SessionCommand(action, Bundle.EMPTY)
+              graph.callback.onConnect(activeSession, controller).availableSessionCommands.contains(command) shouldBe true
+              graph.player.seekTo(60_000L)
+              graph.callback.onCustomCommand(activeSession, controller, command, Bundle.EMPTY)
+            }
+            awaitPosition(graph.player, expected)
+          }
         }
         for (keyCode in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
           withContext(Dispatchers.Main) { graph.player.seekTo(60_000L) }

@@ -2,11 +2,13 @@ package voice.app
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import androidx.test.core.app.ActivityScenario
@@ -90,13 +94,46 @@ class BooksLibraryTest {
     val chapterId = ChapterId(audio.toURI().toString())
     val missingCoverChapterId = ChapterId("file:///books-layout-missing-cover.m4a")
     val ids = titles.indices.map { BookId("books-layout-fixture-$it") }
+    fun assertPillLabel(
+      index: Int,
+      shelf: String,
+      label: String,
+    ) {
+      val id = ids[index].value
+      val tile = hasAnyAncestor(hasTestTag("$shelf:book:$id"))
+      val pill = hasAnyAncestor(hasTestTag("library-book-time:$id"))
+      val text = compose.onNode(tile and pill and hasText(label), useUnmergedTree = true).assertIsDisplayed()
+      val layouts = mutableListOf<TextLayoutResult>()
+      text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+      assertTrue("Truncated time pill: $label", !layouts.single().isLineEllipsized(0))
+    }
+    fun assertTimeInset(
+      columns: Int,
+      jacket: Boolean,
+    ) {
+      assertPillLabel(0, "current", "2h 56m left")
+      assertPillLabel(1, "current", "20h 38m left")
+      ids.take(columns).forEach { id ->
+        val tile = hasAnyAncestor(hasTestTag("current:book:${id.value}"))
+        fun bounds(tag: String) = compose.onNode(hasTestTag("$tag:${id.value}") and tile, useUnmergedTree = true)
+          .getUnclippedBoundsInRoot()
+        val cover = bounds("library-book-cover")
+        val pill = bounds("library-book-time")
+        val left = (pill.left - cover.left).value
+        val bottom = (cover.bottom - pill.bottom).value - if (jacket) 4f else 0f
+        assertTrue("Expected 6dp from artwork, got left=$left bottom=$bottom", abs(left - 6f) < 0.6f && abs(bottom - 6f) < 0.6f)
+      }
+    }
     runBlocking {
       // Don't let the entry scan reconcile these synthetic books out of the library during the test.
       scanner.scanAndAwait()
       onboarding.updateData { true }
       layout.updateData { GridMode.BOOKS }
       booksPerRow.updateData { 2 }
-      chapters.put(Chapter(chapterId, "Chapter 1", 120_000L, Instant.EPOCH, emptyList()))
+      val durationMinutes = 21 * 60 + 15
+      val duration = durationMinutes * 60_000L
+      val remainingMinutes = listOf(2 * 60 + 56, 20 * 60 + 38, 18 * 60 + 53, durationMinutes)
+      chapters.put(Chapter(chapterId, "Chapter 1", duration, Instant.EPOCH, emptyList()))
       chapters.put(Chapter(missingCoverChapterId, "Chapter 1", 120_000L, Instant.EPOCH, emptyList()))
       titles.forEachIndexed { index, title ->
         val fixtureChapterId = if (index == titles.lastIndex) missingCoverChapterId else chapterId
@@ -105,7 +142,7 @@ class BooksLibraryTest {
             id = ids[index], name = title, author = "Demo author", playbackSpeed = 1f,
             skipSilence = false, isActive = true, lastPlayedAt = Instant.now().minusSeconds(index.toLong()),
             addedAt = Instant.now(), chapters = listOf(fixtureChapterId), currentChapter = fixtureChapterId,
-            positionInChapter = 30_000L,
+            positionInChapter = remainingMinutes.getOrNull(index)?.let { duration - it * 60_000L } ?: 30_000L,
             cover = covers.getOrNull(index)?.let {
               File(directory, "$it.jpg").takeIf(File::exists)
             },
@@ -134,6 +171,7 @@ class BooksLibraryTest {
         val twoColumnTitleHeight = compose.onNode(
           hasText(titles.first()) and hasAnyAncestor(hasTestTag("current:book:${ids.first().value}")),
         ).fetchSemanticsNode().boundsInRoot.height
+        assertTimeInset(2, jacket = true)
         // Capture the actual library after Coil has drawn the optional local cover images.
         compose.waitForIdle()
         UiDevice.getInstance(instrumentation).waitForIdle()
@@ -192,7 +230,37 @@ class BooksLibraryTest {
         firstRow.forEach { assertTrue("Tiles in a row share a height: $firstRow", abs(it.height - firstRow[0].height) <= 3f) }
         assertTrue("Compact titles should use the smaller type scale", firstRow.first().height < twoColumnTitleHeight)
         compose.waitForIdle()
+        UiDevice.getInstance(instrumentation).waitForIdle()
         UiDevice.getInstance(instrumentation).takeScreenshot(File(directory, "library-three-columns.png"))
+
+        assertTimeInset(3, jacket = true)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("other:book:${ids[3].value}"))
+        assertPillLabel(3, "other", "21h 15m")
+        UiDevice.getInstance(instrumentation).waitForIdle()
+        UiDevice.getInstance(instrumentation).takeScreenshot(File(directory, "library-mixed.png"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("current:book:${ids.first().value}"))
+        runBlocking { layout.updateData { GridMode.GRID } }
+        for (columns in listOf(3, 2)) {
+          runBlocking { booksPerRow.updateData { columns } }
+          compose.waitUntil(10_000) {
+            val covers = compose.onAllNodes(
+              hasTestTag("library-book-cover:${ids.first().value}") and hasAnyAncestor(hasTestTag("current:book:${ids.first().value}")),
+              useUnmergedTree = true,
+            ).fetchSemanticsNodes()
+            val bounds = covers.singleOrNull()?.boundsInRoot ?: return@waitUntil false
+            val width = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.width
+            abs(bounds.width - bounds.height) <= 1f && (bounds.width > width * 0.36f) == (columns == 2)
+          }
+          assertTimeInset(columns, jacket = false)
+          UiDevice.getInstance(instrumentation).waitForIdle()
+          UiDevice.getInstance(instrumentation).takeScreenshot(File(directory, "grid-$columns.png"))
+        }
+        // The cover editor below uses the active library layout to choose its initial aspect ratio.
+        runBlocking {
+          booksPerRow.updateData { 3 }
+          layout.updateData { GridMode.BOOKS }
+        }
+        compose.waitForIdle()
 
         val coverSource = File(directory, "chrysalis-4.jpg").takeIf(File::exists) ?: File(directory, "crop-fixture.png").also { file ->
           val bitmap = Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888)

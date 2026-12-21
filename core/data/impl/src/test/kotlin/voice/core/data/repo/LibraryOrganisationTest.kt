@@ -48,6 +48,17 @@ class LibraryOrganisationTest {
     }
   }
 
+  @Test fun `creating a destination moves the whole series and undoes in one step`() = runTest {
+    seed("a", "b", "c")
+    repo.saveSeries(null, "Series", listOf(BookId("a"), BookId("b")), LibraryShelf.OTHER)
+    val before = repo.get()
+    val change = repo.createShelf("Travel", setOf(BookId("b")))
+    val shelf = change.after.shelves.single { it.name == "Travel" }
+    repo.get().placements.filter { it.shelfId == shelf.id }.map { it.bookId }.toSet() shouldBe setOf("a", "b")
+    repo.undo(change) shouldBe true
+    repo.get() shouldBe before
+  }
+
   private suspend fun shelf(name: String): String = repo.createShelf(name).after.shelves.single { it.name == name }.id
   private suspend fun order(id: String = LibraryShelf.OTHER) = repo.get().itemOrder(id)
 

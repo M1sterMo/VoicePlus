@@ -55,7 +55,7 @@ internal fun toLivePlaybackState(
 }
 
 fun Book.overlay(livePlaybackState: LivePlaybackState): Book {
-  return if (livePlaybackState.bookId == id) {
+  return if (livePlaybackState.bookId == id && livePlaybackState.chapterId in content.chapters) {
     update {
       it.copy(
         currentChapter = livePlaybackState.chapterId,

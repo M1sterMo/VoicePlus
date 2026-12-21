@@ -117,4 +117,18 @@ class CurrentBookResolverTest {
 
     resolver.currentBook() shouldBe book
   }
+
+  @Test
+  fun `a rescan can remove the chapter still loaded in the player`() = runTest {
+    val stale = LivePlaybackState(book.id, ChapterId("removed"), 1000L, true, 1f)
+    val resolver = CurrentBookResolver(
+      bookRepository = mockk { coEvery { get(book.id) } returns book },
+      playerController = mockk { coEvery { livePlaybackState(book.id) } returns stale },
+      currentBookStore = currentBookStore,
+      experimentalPlaybackPersistenceFeatureFlag = MemoryFeatureFlag(true),
+    )
+
+    resolver.currentBook() shouldBe book
+    book.overlay(stale) shouldBe book
+  }
 }

@@ -43,14 +43,23 @@ internal sealed interface CustomCommand {
 
   companion object {
 
+    // Platform controllers may identify a button solely by its action, without its extras.
+    private const val SEEK_BACK_ACTION = "voice.seekBack"
+    private const val SEEK_FORWARD_ACTION = "voice.seekForward"
+    internal val skipBack = SessionCommand(SEEK_BACK_ACTION, Bundle.EMPTY)
+    internal val skipForward = SessionCommand(SEEK_FORWARD_ACTION, Bundle.EMPTY)
+
     const val CUSTOM_COMMAND_ACTION = "voiceCommandAction"
     internal const val CUSTOM_COMMAND_EXTRA = "voiceCommandExtra"
     internal fun parse(
       command: SessionCommand,
       args: Bundle,
     ): CustomCommand? {
-      if (command.customAction != CUSTOM_COMMAND_ACTION) {
-        return null
+      when (command.customAction) {
+        SEEK_BACK_ACTION -> return SeekBack
+        SEEK_FORWARD_ACTION -> return SeekForward
+        CUSTOM_COMMAND_ACTION -> Unit
+        else -> return null
       }
       val json = args.getString(CUSTOM_COMMAND_EXTRA)
         ?: command.customExtras.getString(CUSTOM_COMMAND_EXTRA)
@@ -61,6 +70,8 @@ internal sealed interface CustomCommand {
 }
 
 internal fun CustomCommand.toSessionCommand(): SessionCommand {
+  if (this == CustomCommand.SeekBack) return CustomCommand.skipBack
+  if (this == CustomCommand.SeekForward) return CustomCommand.skipForward
   val json = Json.encodeToString(CustomCommand.serializer(), this)
   return SessionCommand(
     CustomCommand.CUSTOM_COMMAND_ACTION,

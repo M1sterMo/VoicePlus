@@ -14,6 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -75,7 +77,9 @@ class VoicePlayer(
 ) : ForwardingPlayer(player) {
 
   private var currentBook: Book? = null
-  private var volumeGainJob: Job? = null
+  private var bookSettingsJob: Job? = null
+  private val bookTitle = MutableStateFlow<String?>(null)
+  internal val singleFileTitle = bookTitle.asStateFlow()
   private var pendingGainChanges = 0
   private var latestGainChange: Triple<BookId, Decibel, Boolean>? = null
   private var currentChapterNameOverrides = emptyMap<Pair<String, Long>, String>()
@@ -292,9 +296,11 @@ class VoicePlayer(
         intentHolder.suppressNextSeek = true
       } else if (currentPosition > ZERO) {
         val autoRewindAmount = runBlocking { autoRewindAmountStore.data.first().seconds }
-        // The imminent auto-rewind seek is internal bookkeeping, not a user action — tell the recorder to ignore it.
-        intentHolder.suppressNextSeek = true
-        seekTo((currentPosition - autoRewindAmount).coerceAtLeast(ZERO).inWholeMilliseconds)
+        // A seek even to the same timestamp can move playback in a variable-bitrate MP3.
+        if (autoRewindAmount > ZERO) {
+          intentHolder.suppressNextSeek = true
+          seekTo((currentPosition - autoRewindAmount).coerceAtLeast(ZERO).inWholeMilliseconds)
+        }
       }
     }
     super.setPlayWhenReady(playWhenReady)
@@ -388,11 +394,16 @@ class VoicePlayer(
           player.setPlaybackSpeed(book.content.playbackSpeed)
           setSkipSilenceEnabled(book.content.skipSilence)
           volumeGain.gain = Decibel(gain)
-          volumeGainJob?.cancel()
-          volumeGainJob = scope.launch {
+          bookSettingsJob?.cancel()
+          bookTitle.value = book.content.name.takeIf { chapters.size == 1 }
+          bookSettingsJob = scope.launch {
             combine(repo.flow(book.id), globalVolumeGainStore.data) { savedBook, globalGain ->
-              Decibel(globalGain ?: savedBook?.content?.gain ?: book.content.gain)
-            }.distinctUntilChanged().collectLatest { refreshVolumeGain() }
+              val content = savedBook?.content ?: book.content
+              content.name to (globalGain ?: content.gain)
+            }.distinctUntilChanged().collectLatest { (name, _) ->
+              if (chapters.size == 1) bookTitle.value = name
+              refreshVolumeGain()
+            }
           }
           player.setMediaItems(
             chapters,

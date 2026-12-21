@@ -197,12 +197,22 @@ class SleepTimerIntegrationTest {
       awaitStage("Playing fixture") { playerController.currentPlaybackSnapshot() == (bookId to true) }
       playerController.pauseWithRewind(Duration.ZERO)
       awaitStage("Paused fixture") { playerController.currentPlaybackSnapshot() == (bookId to false) }
+      awaitStage("Saved title in Now Playing") {
+        playerController.awaitConnect()?.mediaMetadata?.title?.toString() == "Test Audio Book"
+      }
+      for (name in listOf("The Traveler (2)", "The Traveler")) {
+        bookContentRepo.update(bookId) { it.copy(name = name, nameOverridden = true) }
+        awaitStage("Title edited while paused to $name") {
+          playerController.awaitConnect()?.mediaMetadata?.title?.toString() == name
+        }
+      }
       playerController.setPosition(1_000L, chapterId)
       awaitStage("Seek to second mark") { playerController.livePlaybackState(bookId)?.positionMs == 1_000L }
       playerController.previous()
       awaitStage("Previous mark while paused") { playerController.livePlaybackState(bookId)?.positionMs == 0L }
       withContext(Dispatchers.Main) {
         playerController.livePlaybackState(bookId)!!.positionMs shouldBe 0L
+        playerController.awaitConnect()?.mediaMetadata?.title?.toString() shouldBe "The Traveler"
       }
     } finally {
       playerController.pauseWithRewind(Duration.ZERO)
